@@ -1,0 +1,32 @@
+{
+  "name": "Leitor de Números de Série",
+  "short_name": "Leitor de Séries",
+  "description": "Lê números de série por câmera ao vivo e por foto, conta as séries e avisa quando alguma está fora do padrão.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "lang": "pt-BR",
+  "background_color": "#F4F5FA",
+  "theme_color": "#1F2347",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
