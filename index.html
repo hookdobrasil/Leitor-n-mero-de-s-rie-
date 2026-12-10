@@ -126,6 +126,12 @@ form.manual input{flex:1 1 auto}
 #review{scroll-margin-top:calc(min(30vh, 240px) + 160px)}
 .row.two > .btn{flex:1 1 0}
 [hidden]{display:none !important}
+.cand{flex-direction:column; align-items:stretch; flex-wrap:nowrap; gap:8px; padding-bottom:12px; border-bottom:1px solid var(--line)}
+.cand:last-child{border-bottom:0; padding-bottom:0}
+.cand .l1{display:flex; align-items:center; gap:8px}
+.cand .l1 input[type="text"]{flex:1 1 auto}
+.cand .l2{display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap}
+.cand .tags{display:flex; gap:6px; flex-wrap:wrap; min-width:0}
 </style>
 </head>
 <body>
@@ -155,11 +161,12 @@ form.manual input{flex:1 1 auto}
   </section>
 
   <section class="panel" id="review" aria-labelledby="h-rev" hidden>
-    <h2 id="h-rev">Texto para conferir</h2>
+    <h2 id="h-rev">Para conferir</h2>
+    <p class="note">Estas leituras não batem com o padrão. Corrija o número e toque em Adicionar, ou remova no ×.</p>
     <div id="cands" style="display:flex; flex-direction:column; gap:10px"></div>
     <div class="row">
-      <button class="btn primary" id="btn-add" type="button">Adicionar à lista</button>
-      <button class="btn small" id="btn-discard" type="button">Descartar</button>
+      <button class="btn primary" id="btn-add" type="button">Adicionar todas</button>
+      <button class="btn small" id="btn-discard" type="button">Descartar todas</button>
     </div>
   </section>
 
@@ -264,7 +271,7 @@ form.manual input{flex:1 1 auto}
     var pat = getPattern(items), bad = [];
     items.forEach(function(v, i){ var t = diffText(v, pat); if (t) bad.push({ i: i, v: v, t: t }); });
     $('st-total').textContent = String(items.length);
-    $('chip').textContent = items.length + (items.length === 1 ? ' lida' : ' lidas');
+    updateChip();
     $('st-pat').textContent = pat ? pat.len + ' car.' : '—';
     $('st-bad').textContent = pat ? String(bad.length) : '—';
     $('cell-bad').className = 'cell' + (pat ? (bad.length ? ' bad' : ' ok') : '');
@@ -466,21 +473,28 @@ form.manual input{flex:1 1 auto}
     var v = String(raw).trim();
     if (!v) return;
     var now = Date.now(), k = key(v);
-    if (has(items, v)) {
-      if (!cooldown[k] || now - cooldown[k] > 2500) { cooldown[k] = now; showLast('warn', 'Já estava na lista:', v); }
+    var inList = has(items, v), inPend = pending.some(function(p){ return key(p.value) === k; });
+    if (inList || inPend) {
+      if (!cooldown[k] || now - cooldown[k] > 2500) { cooldown[k] = now; showLast('warn', inList ? 'Já estava na lista:' : 'Já está para conferir:', v); }
       cooldown[k] = now;
       return;
     }
     cooldown[k] = now;
+    vf.classList.add('hit');
+    setTimeout(function(){ vf.classList.remove('hit'); }, 350);
+    var d = diffText(v, getPattern(items));
+    if (d) {
+      pending.push({ value: v, src: 'código' });
+      renderPending();
+      feedback(false);
+      showLast('bad', 'Fora do padrão (' + d + '), separada para conferir:', v);
+      return;
+    }
     items.push(v);
     save();
     renderAll();
-    var pat = getPattern(items);
-    var d = diffText(v, pat);
-    vf.classList.add('hit');
-    setTimeout(function(){ vf.classList.remove('hit'); }, 350);
-    if (d) { feedback(false); showLast('bad', 'Lida, mas fora do padrão (' + d + '):', v); }
-    else { feedback(true); showLast('ok', 'Lida (' + items.length + '):', v); }
+    feedback(true);
+    showLast('ok', 'Lida (' + items.length + '):', v);
   }
 
   function startCamera(){
@@ -602,34 +616,76 @@ form.manual input{flex:1 1 auto}
     });
     return out;
   }
+  function pendTags(p, el){
+    el.textContent = '';
+    el.appendChild(tag(p.src));
+    var d = diffText(p.value, getPattern(items));
+    if (d) el.appendChild(tag(d, 'bad'));
+    if (String(p.value).indexOf('?') !== -1) el.appendChild(tag('confira', 'warn'));
+    if (has(items, p.value)) el.appendChild(tag('já na lista', 'warn'));
+  }
+  function say(kind, msg){ showLast(kind, msg); }
+  function updateChip(){
+    $('chip').textContent = items.length + (items.length === 1 ? ' lida' : ' lidas') + (pending.length ? ' · ' + pending.length + ' p/ conferir' : '');
+  }
+  function addOne(p){
+    var v = String(p.value).trim();
+    var k = pending.indexOf(p);
+    if (k !== -1) pending.splice(k, 1);
+    if (v && !has(items, v)) {
+      items.push(v);
+      save(); renderAll();
+      say('ok', 'Adicionada. Total: ' + items.length + '.');
+    } else {
+      say('warn', v ? 'Já estava na lista.' : 'Leitura vazia removida.');
+    }
+    renderPending();
+  }
   function renderPending(){
     var box = $('cands');
     box.textContent = '';
     $('review').hidden = pending.length === 0;
-    var pat = getPattern(items);
     pending.forEach(function(p, i){
       var row = document.createElement('div');
       row.className = 'cand';
-      var cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.id = 'pc-' + i;
-      cb.checked = p.checked;
-      cb.setAttribute('aria-label', 'Incluir ' + p.value);
-      cb.addEventListener('change', function(){ p.checked = cb.checked; });
+      var l1 = document.createElement('div');
+      l1.className = 'l1';
       var inp = document.createElement('input');
       inp.type = 'text';
       inp.id = 'pv-' + i;
       inp.value = p.value;
-      inp.setAttribute('aria-label', 'Texto encontrado ' + (i + 1));
-      inp.addEventListener('input', function(){ p.value = inp.value; });
-      row.appendChild(cb);
-      row.appendChild(inp);
-      row.appendChild(tag('texto'));
-      var dt = diffText(p.value, pat);
-      if (dt) row.appendChild(tag(dt, 'bad'));
-      if (has(items, p.value)) row.appendChild(tag('já na lista', 'warn'));
+      inp.setAttribute('aria-label', 'Leitura para conferir ' + (i + 1));
+      var rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'btn x';
+      rm.textContent = '×';
+      rm.setAttribute('aria-label', 'Remover só esta leitura: ' + p.value);
+      rm.addEventListener('click', function(){
+        var k = pending.indexOf(p);
+        if (k !== -1) pending.splice(k, 1);
+        renderPending();
+        say('', pending.length ? 'Leitura removida. Restam ' + pending.length + ' para conferir.' : 'Leitura removida.');
+      });
+      l1.appendChild(inp);
+      l1.appendChild(rm);
+      var l2 = document.createElement('div');
+      l2.className = 'l2';
+      var tg = document.createElement('div');
+      tg.className = 'tags';
+      pendTags(p, tg);
+      inp.addEventListener('input', function(){ p.value = inp.value; pendTags(p, tg); });
+      var ad = document.createElement('button');
+      ad.type = 'button';
+      ad.className = 'btn small';
+      ad.textContent = 'Adicionar';
+      ad.addEventListener('click', function(){ addOne(p); });
+      l2.appendChild(tg);
+      l2.appendChild(ad);
+      row.appendChild(l1);
+      row.appendChild(l2);
       box.appendChild(row);
     });
+    updateChip();
   }
   function runOcr(canvas){
     if (ocrBusy) return;
@@ -640,17 +696,20 @@ form.manual input{flex:1 1 auto}
     var prepared = prepCanvas(canvas);
     getWorker().then(function(w){ return w.recognize(prepared); }).then(function(r){
       var toks = extractTokens(r && r.data ? r.data.text : '');
-      var pat = getPattern(items), added = 0, dup = 0;
+      var pat = getPattern(items), direct = 0, review = 0, dup = 0;
       toks.forEach(function(t){
         if (has(items, t) || pending.some(function(p){ return key(p.value) === key(t); })) { dup++; return; }
         var ok = pat ? clen(t) === pat.len : toks.length === 1;
-        pending.push({ value: t, src: 'texto', checked: ok });
-        added++;
+        if (ok) { items.push(t); direct++; }
+        else { pending.push({ value: t, src: 'texto' }); review++; }
       });
-      renderPending();
-      if (added) {
-        showLast('warn', 'Confira ' + added + (added === 1 ? ' leitura' : ' leituras') + ' de texto abaixo antes de adicionar.');
-        try { $('review').scrollIntoView({ block: 'nearest' }); } catch (e) {}
+      save(); renderAll();
+      if (direct || review) {
+        var msg = [];
+        if (direct) msg.push('+' + direct + (direct === 1 ? ' série adicionada.' : ' séries adicionadas.') + ' Total: ' + items.length + '.');
+        if (review) msg.push(review + (review === 1 ? ' leitura fora do padrão, para conferir.' : ' leituras fora do padrão, para conferir.'));
+        showLast(review ? 'warn' : 'ok', msg.join(' '));
+        if (review) { try { $('review').scrollIntoView({ block: 'nearest' }); } catch (e) {} }
       } else if (dup) showLast('warn', 'Só achei séries que já estão na lista.');
       else showLast('warn', 'Não achei número de série no texto. Chegue mais perto, deixe a etiqueta reta e bem iluminada.');
     }).catch(function(){
@@ -708,7 +767,7 @@ form.manual input{flex:1 1 auto}
     var n = 0;
     pending.forEach(function(p){
       var v = String(p.value).trim();
-      if (p.checked && v && !has(items, v)) { items.push(v); n++; }
+      if (v && !has(items, v)) { items.push(v); n++; }
     });
     pending = [];
     save(); renderAll();
