@@ -696,7 +696,7 @@ form.manual input{flex:1 1 auto}
     var prepared = prepCanvas(canvas);
     getWorker().then(function(w){ return w.recognize(prepared); }).then(function(r){
       var toks = extractTokens(r && r.data ? r.data.text : '');
-      var pat = getPattern(items), direct = 0, review = 0, dup = 0;
+      var pat = getPattern(items) || getPattern(toks), direct = 0, review = 0, dup = 0;
       toks.forEach(function(t){
         if (has(items, t) || pending.some(function(p){ return key(p.value) === key(t); })) { dup++; return; }
         var ok = pat ? clen(t) === pat.len : toks.length === 1;
