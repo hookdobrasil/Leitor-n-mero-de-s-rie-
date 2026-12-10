@@ -132,6 +132,8 @@ form.manual input{flex:1 1 auto}
 .cand .l1 input[type="text"]{flex:1 1 auto}
 .cand .l2{display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap}
 .cand .tags{display:flex; gap:6px; flex-wrap:wrap; min-width:0}
+.fix{color:var(--ink); font-weight:500}
+.fix span{flex-basis:100%; color:var(--muted); font-weight:400; font-size:.8125rem}
 </style>
 </head>
 <body>
@@ -179,12 +181,12 @@ form.manual input{flex:1 1 auto}
     </div>
     <p class="note" id="pat-note" aria-live="polite"></p>
     <div class="alert" id="alert" role="alert" hidden></div>
+    <label class="fix" for="fixlen">Quantos caracteres tem cada série?
+      <input type="number" id="fixlen" inputmode="numeric" min="1" max="64" placeholder="auto">
+      <span>Deixe vazio para detectar sozinho. Se preencher, o app segue esse tamanho daqui em diante.</span></label>
     <details class="adj">
       <summary>Ajustes</summary>
       <div class="body">
-        <label class="fix" for="fixlen">Fixar o tamanho das séries em
-          <input type="number" id="fixlen" inputmode="numeric" min="1" max="64" placeholder="auto">
-          caracteres (vazio detecta sozinho)</label>
         <label class="check" for="snd"><input type="checkbox" id="snd" checked> Tocar bip e vibrar a cada leitura</label>
       </div>
     </details>
@@ -277,7 +279,7 @@ form.manual input{flex:1 1 auto}
     $('cell-bad').className = 'cell' + (pat ? (bad.length ? ' bad' : ' ok') : '');
     $('pat-note').textContent = pat
       ? (pat.fixed ? 'Tamanho fixado em ' : 'Padrão detectado: ') + pat.len + ' caracteres. ' + pat.count + ' de ' + pat.total + (pat.total === 1 ? ' série segue' : ' séries seguem') + ' o padrão.'
-      : 'O padrão aparece quando duas séries têm o mesmo tamanho. Você também pode fixar o tamanho em Ajustes.';
+      : 'Digite acima quantos caracteres tem cada série, ou espere duas séries do mesmo tamanho para o padrão aparecer sozinho.';
     var box = $('alert');
     box.textContent = '';
     if (pat && bad.length) {
@@ -584,7 +586,9 @@ form.manual input{flex:1 1 auto}
         if (m && m.status === 'recognizing text') showLast('', 'Lendo o texto… ' + Math.round((m.progress || 0) * 100) + '%');
         else if (m && m.status) showLast('', 'Preparando a leitura de texto. Na primeira vez demora um pouco.');
       } });
-    }).then(function(w){ ocrWorker = w; return w; });
+    }).then(function(w){
+      return w.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '11' }).then(function(){ ocrWorker = w; return w; });
+    });
   }
   function prepCanvas(src){
     var sc = Math.min(1, 2000 / Math.max(src.width, src.height));
@@ -607,12 +611,13 @@ form.manual input{flex:1 1 auto}
   }
   function extractTokens(text){
     var out = [];
+    var minLen = fixedLen > 0 ? Math.max(4, fixedLen - 3) : 5;
+    function push(t){ if (t.length >= minLen && t.length <= 40 && !has(out, t)) out.push(t); }
     String(text || '').split(/\r?\n/).forEach(function(line){
-      line.split(/[\s|]+/).filter(Boolean).forEach(function(p){
-        var t = p.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '');
-        if (t.length < 5 || !/\d/.test(t) || !/^[A-Za-z0-9\-\/.]+$/.test(t)) return;
-        if (!has(out, t)) out.push(t);
-      });
+      var groups = line.split(/[^0-9]+/).filter(Boolean);
+      if (!groups.length) return;
+      if (fixedLen > 0 && groups.length > 1 && groups.join('').length === fixedLen) { push(groups.join('')); return; }
+      groups.forEach(push);
     });
     return out;
   }
