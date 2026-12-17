@@ -471,32 +471,78 @@ form.manual input{flex:1 1 auto}
     step.then(function(vals){ vals.forEach(handleRead); }).then(function(){ working = false; }, function(){ working = false; });
   }
 
-  function handleRead(raw){
-    var v = String(raw).trim();
-    if (!v) return;
+  /* Um QR/código pode trazer várias séries (uma por linha). Separa cada uma. */
+  function splitSerials(raw){
+    var t = String(raw).replace(/\r/g, '\n').trim();
+    if (!t) return [];
+    var parts = t.split(/[\n;,|\t]+/).map(function(x){ return x.trim(); }).filter(Boolean);
+    if (parts.length > 1) return parts;
+    var one = parts[0] || '';
+    var sp = one.split(/\s+/).filter(Boolean);
+    if (sp.length > 1) {
+      var L = sp[0].length, same = sp.every(function(x){ return x.length === L; });
+      var pat = getPattern(items), pl = pat ? pat.len : 0;
+      if ((same && L >= 4) || (pl && sp.every(function(x){ return x.length === pl; }))) return sp;
+    }
+    var pat2 = getPattern(items), n = fixedLen > 0 ? fixedLen : (pat2 ? pat2.len : 0);
+    if (n >= 4 && /^\d+$/.test(one) && one.length > n && one.length % n === 0) {
+      var out = []; for (var i = 0; i < one.length; i += n) out.push(one.substr(i, n));
+      return out;
+    }
+    return [one];
+  }
+
+  /* devolve 'added' | 'review' | 'dup' */
+  function handleOne(v, quiet){
     var now = Date.now(), k = key(v);
     var inList = has(items, v), inPend = pending.some(function(p){ return key(p.value) === k; });
     if (inList || inPend) {
-      if (!cooldown[k] || now - cooldown[k] > 2500) { cooldown[k] = now; showLast('warn', inList ? 'Já estava na lista:' : 'Já está para conferir:', v); }
+      if (!quiet && (!cooldown[k] || now - cooldown[k] > 2500)) { cooldown[k] = now; showLast('warn', inList ? 'Já estava na lista:' : 'Já está para conferir:', v); }
       cooldown[k] = now;
-      return;
+      return 'dup';
     }
     cooldown[k] = now;
-    vf.classList.add('hit');
-    setTimeout(function(){ vf.classList.remove('hit'); }, 350);
     var d = diffText(v, getPattern(items));
     if (d) {
       pending.push({ value: v, src: 'código' });
       renderPending();
-      feedback(false);
-      showLast('bad', 'Fora do padrão (' + d + '), separada para conferir:', v);
-      return;
+      if (!quiet) { feedback(false); showLast('bad', 'Fora do padrão (' + d + '), separada para conferir:', v); }
+      return 'review';
     }
     items.push(v);
     save();
     renderAll();
-    feedback(true);
-    showLast('ok', 'Lida (' + items.length + '):', v);
+    if (!quiet) { feedback(true); showLast('ok', 'Lida (' + items.length + '):', v); }
+    return 'added';
+  }
+
+  function handleRead(raw){
+    var list = splitSerials(raw);
+    if (!list.length) return;
+    if (list.length === 1) {
+      var st = handleOne(list[0], false);
+      if (st !== 'dup') { vf.classList.add('hit'); setTimeout(function(){ vf.classList.remove('hit'); }, 350); }
+      return;
+    }
+    var now = Date.now(), qk = 'qr:' + key(list.join('|'));
+    if (cooldown[qk] && now - cooldown[qk] < 2500) { cooldown[qk] = now; return; }
+    var firstTime = !cooldown[qk] || now - cooldown[qk] > 2500;
+    cooldown[qk] = now;
+    var a = 0, r = 0, d = 0;
+    list.forEach(function(v){
+      var st = handleOne(v, true);
+      if (st === 'added') a++; else if (st === 'review') r++; else d++;
+    });
+    if (a + r > 0) {
+      vf.classList.add('hit'); setTimeout(function(){ vf.classList.remove('hit'); }, 350);
+      feedback(r === 0);
+      var msg = 'QR com ' + list.length + ' séries: +' + a + ' adicionada' + (a === 1 ? '' : 's');
+      if (r) msg += ', ' + r + ' para conferir';
+      if (d) msg += ', ' + d + ' repetida' + (d === 1 ? '' : 's');
+      showLast(r ? 'bad' : 'ok', msg + '. Total:', String(items.length));
+    } else if (firstTime) {
+      showLast('warn', 'Este QR já foi lido:', list.length + ' séries repetidas');
+    }
   }
 
   function startCamera(){
